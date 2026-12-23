@@ -7,8 +7,8 @@ Dead Rising for Xbox 360, recompiled for Apple Silicon. Bring your own compatibl
 ## Getting started
 
 1. Download the ZIP, extract it, and move **Dead Rising Recompiled.app** to **Applications**.
-2. Open the app. In **Game Files**, choose **Import ISO…** or **Choose Folder…** and select the extracted folder containing `default.xex`.
-3. Click **Play**. A fresh installation opens in fullscreen. The launcher closes and the game keeps a single icon in the Dock.
+2. Open the app. In **Game Files**, choose **Import ISO…** or **Choose Folder…** and select the extracted folder containing `default.xex`. Wait for the launcher to confirm installation.
+3. Click **Play**. The verified files are stored in `~/Library/Application Support/Dead Rising Recompiled/Game`. You can remove or move the source ISO or extracted folder after installation. A fresh installation opens in fullscreen. The launcher closes and the game keeps a single icon in the Dock.
 4. From the game's main menu, open **Options** and click **PC Settings** in the top right. **F5** also opens the panel.
 
 | Requirement | Details |
@@ -30,7 +30,7 @@ The language selector offers English, Japanese, German, French, Spanish, and Ita
 
 The launcher checks GitHub Releases on startup. You can also use **Updates → Check for Updates**. When a new build is available, the launcher shows its release notes and lets you install it. It verifies the signed manifest and archive before replacing the app and keeps a backup of the previous installation.
 
-Game imports, saves, controls, and shader caches live under `~/Library/Application Support/Dead Rising Recompiled`. Updates preserve your imported game and saves.
+Game files live in `Game` and saves live in `UserData` under `~/Library/Application Support/Dead Rising Recompiled`. Updates preserve both. On the first launch after updating from an older build, **Play** copies your previously selected game files into the managed installation.
 
 ## Source and credits
 

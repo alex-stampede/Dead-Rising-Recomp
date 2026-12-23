@@ -78,7 +78,7 @@ def build(args):
         for library in args.runtime.glob("*.dylib"):
             shutil.copy2(library, game_mac)
         shutil.copytree(args.runtime / "vulkan", game_resources / "vulkan")
-        for asset in ("Background.jpg", "Logo.png", "Controls.toml"):
+        for asset in ("Background.jpg", "Logo.png", "Controls.toml", "GameFiles.json"):
             shutil.copy2(ASSETS / asset, resources)
         icon(resources / "DeadRising.icns", work)
         shutil.copy2(resources / "DeadRising.icns", game_resources)
@@ -86,11 +86,11 @@ def build(args):
             shutil.copytree(ROOT / "ThirdPartyLicenses", resources / "ThirdPartyLicenses")
         if args.public_key:
             shutil.copy2(args.public_key, resources / "update-public-key.txt")
-        for name in ("LaunchPlan", "ISO", "Updater", "main"):
+        for name in ("LaunchPlan", "ISO", "GameInstallation", "Updater", "main"):
             if not (SOURCE / f"{name}.swift").is_file():
                 raise FileNotFoundError(name)
         swift("-O", "-target", "arm64-apple-macos13.3",
-            *(SOURCE / f"{name}.swift" for name in ("LaunchPlan", "ISO", "Updater", "main")),
+            *(SOURCE / f"{name}.swift" for name in ("LaunchPlan", "ISO", "GameInstallation", "Updater", "main")),
             "-o", mac / "Launcher")
         swift("-O", "-target", "arm64-apple-macos13.3",
             SOURCE / "UpdateHelper.swift", "-o", resources / "ApplyUpdate")
@@ -123,8 +123,8 @@ def build(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--version", default="0.1.3")
-    parser.add_argument("--build", type=int, default=4)
+    parser.add_argument("--version", default="0.1.4")
+    parser.add_argument("--build", type=int, default=5)
     parser.add_argument("--runtime", type=Path, default=RUNTIME, help="Directory containing the compiled game host and its libraries.")
     parser.add_argument("--repository")
     parser.add_argument("--public-key", type=Path)

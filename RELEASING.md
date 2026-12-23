@@ -6,7 +6,7 @@ Use Xcode command-line tools, Python 3, and an Apple Silicon Mac. The packaging 
 python3 build.py --zip --runtime /path/to/runtime \
   --repository alex-stampede/Dead-Rising-Recomp \
   --public-key ReleaseTools/update-public-key.txt \
-  --version 0.1.3 --build 4
+  --version 0.1.4 --build 5
 Tests/check.sh
 ```
 

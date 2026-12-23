@@ -80,12 +80,12 @@ final class ISO {
             }
         }
     }
-    func extract(to destination: URL, progress: (Double, String) -> Void) throws {
+    func extract(to destination: URL, canonicalNames: [String: String] = [:], progress: (Double, String) -> Void) throws {
         let total = files.reduce(UInt64(0)) { $0 + $1.size }
         var done: UInt64 = 0
         try fm.createDirectory(at: destination, withIntermediateDirectories: true)
         for e in files {
-            let output = destination.appendingPathComponent(e.path)
+            let output = destination.appendingPathComponent(canonicalNames[e.path.lowercased()] ?? e.path)
             try fm.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
             guard fm.createFile(atPath: output.path, contents: nil) else { throw Failure("Could not create \(e.path).") }
             let writer = try FileHandle(forWritingTo: output)

@@ -16,13 +16,17 @@ final class LauncherModel: ObservableObject {
     @Published var error: String?
     @Published var pendingUpdate: UpdateManifest?
     @Published var gamePath: String
-    @Published var overlayPath: String
+    private let expectedFiles = GameInstallation.bundledFiles()
+
+    var installation: GameInstallation { GameInstallation(home: home, expectedFiles: expectedFiles) }
 
     init() {
         let preferences = UserDefaults.standard
         let localGame = Bundle.main.object(forInfoDictionaryKey: "DRLocalGamePath") as? String
-        gamePath = preferences.string(forKey: "gamePath") ?? localGame ?? ""
-        overlayPath = preferences.string(forKey: "overlayPath") ?? ""
+        let installed = home.appendingPathComponent("Game").path
+        let remembered = preferences.string(forKey: "gamePath") ?? localGame ?? ""
+        gamePath = fm.fileExists(atPath: installed) ? installed :
+            (fm.fileExists(atPath: remembered) ? remembered : "")
         running = !NSRunningApplication.runningApplications(withBundleIdentifier: Self.gameID).isEmpty
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
                                                           object: nil, queue: .main) { [weak self] notification in
@@ -47,84 +51,53 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    nonisolated static func validateGame(_ folder: URL) throws {
-        let entry = folder.appendingPathComponent("default.xex")
-        guard let data = try? Data(contentsOf: entry, options: .mappedIfSafe),
-              digest(data) == LaunchPlan.gameHash else {
-            throw Failure("Select a folder containing the default.xex from the compatible Dead Rising edition.")
-        }
-    }
-
     func chooseGame() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.message = "Choose the Dead Rising folder extracted from your copy."
+        panel.message = "Choose the Dead Rising folder to copy into Application Support."
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try Self.validateGame(url)
-            saveGame(url)
-        } catch { self.error = error.localizedDescription }
-    }
-
-    private func saveGame(_ url: URL) {
-        gamePath = url.path
-        UserDefaults.standard.set(gamePath, forKey: "gamePath")
-        status = "Game folder verified"
-    }
-
-    func chooseOverlay() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.message = "Choose a compatibility overlay folder."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        overlayPath = url.path
-        UserDefaults.standard.set(overlayPath, forKey: "overlayPath")
+        installGame(.folder(url))
     }
 
     func importISO() {
         let panel = NSOpenPanel()
         if let iso = UTType(filenameExtension: "iso") { panel.allowedContentTypes = [iso] }
-        panel.message = "Choose the ISO image from your copy of Dead Rising."
+        panel.message = "Choose the Dead Rising ISO to install into Application Support."
         guard panel.runModal() == .OK, let image = panel.url else { return }
-        let incoming = home.appendingPathComponent("Import-\(UUID().uuidString)")
-        let destination = home.appendingPathComponent("Game-\(UUID().uuidString)")
+        installGame(.iso(image))
+    }
+
+    private func installGame(_ source: GameInstallation.Source, playAfter: Bool = false) {
+        guard !busy, !running else { return }
+        let installation = self.installation
         busy = true
         progress = 0
-        status = "Checking ISO…"
+        status = "Installing game files…"
         Task {
-            defer { busy = false; progress = nil }
             do {
                 try await Task.detached(priority: .userInitiated) {
-                    let iso = try ISO(image)
-                    guard let entry = iso.files.first(where: { $0.path == "default.xex" }),
-                          entry.size <= 64 * 1024 * 1024,
-                          digest(try iso.read(entry.offset, Int(entry.size))) == LaunchPlan.gameHash else {
-                        throw Failure("This ISO does not contain the compatible game executable.")
-                    }
                     var lastPercent = -1
-                    do {
-                        try iso.extract(to: incoming) { ratio, _ in
-                            let percent = Int(ratio * 100)
-                            if percent != lastPercent {
-                                lastPercent = percent
-                                Task { @MainActor in
-                                    if self.busy { self.progress = Double(percent) / 100; self.status = "Extracting ISO…" }
-                                }
-                            }
+                    try installation.install(from: source) { fraction in
+                        let percent = fraction.map { Int($0 * 100) } ?? 101
+                        guard percent != lastPercent else { return }
+                        lastPercent = percent
+                        Task { @MainActor in
+                            guard self.busy, self.status == "Installing game files…" else { return }
+                            self.progress = fraction
                         }
-                        try fm.moveItem(at: incoming, to: destination)
-                    } catch {
-                        try? fm.removeItem(at: incoming)
-                        throw error
                     }
                 }.value
-                saveGame(destination)
+                gamePath = installation.game.path
+                UserDefaults.standard.set(gamePath, forKey: "gamePath")
+                status = "Game installed in Application Support"
             } catch {
                 self.error = error.localizedDescription
                 status = ""
             }
+            progress = nil
+            busy = false
+            if playAfter, error == nil { play() }
         }
     }
 
@@ -148,7 +121,11 @@ final class LauncherModel: ObservableObject {
         guard !gamePath.isEmpty else { chooseGame(); return }
         do {
             let game = URL(fileURLWithPath: gamePath, isDirectory: true)
-            try Self.validateGame(game)
+            if game.standardizedFileURL.path != installation.game.standardizedFileURL.path {
+                installGame(.folder(game), playAfter: true)
+                return
+            }
+            try installation.verify(game)
             try prepare(plan)
             guard let runtime = Bundle.main.url(forResource: "Game", withExtension: "app") else {
                 throw Failure("The game runtime is missing from the app.")
@@ -158,7 +135,7 @@ final class LauncherModel: ObservableObject {
             let screen = NSApp.keyWindow?.screen ?? NSScreen.main
             let backingScale = screen?.backingScaleFactor ?? 1
             config.arguments = plan.arguments(game: game, home: home, build: build, backingScale: backingScale)
-            var environment = plan.environment(overlay: overlayPath)
+            var environment = plan.environment(overlay: game.path)
             environment["DYLD_INSERT_LIBRARIES"] = runtime.appendingPathComponent(
                 "Contents/MacOS/libDeadRisingOptions.dylib").path
             environment["DR_LAUNCHER_PATH"] = Bundle.main.bundleURL.path
@@ -254,7 +231,7 @@ struct LauncherView: View {
                     .padding(.bottom, 14)
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text(model.gamePath.isEmpty ? "Select your game files" : "Game files ready")
+                        Text(model.gamePath.isEmpty ? "Select your game files" : "Dead Rising")
                             .font(.headline)
                         Spacer()
                         Text("v\(model.version)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -270,7 +247,6 @@ struct LauncherView: View {
                         Menu("Game Files") {
                             Button("Choose Folder…", action: model.chooseGame)
                             Button("Import ISO…", action: model.importISO)
-                            Button("Choose Compatibility Overlay…", action: model.chooseOverlay)
                         }
                         Menu("Updates") {
                             Button("Check for Updates", action: model.checkUpdates)
